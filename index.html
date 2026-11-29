@@ -17,7 +17,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="start"><h1>ASCENSEUR</h1><p>Touche pour entrer</p><small>Des gens montent, des gens descendent. Toi, tu restes. Touche l'écran pour te déplacer dans la cabine.</small></div>
+<div id="start"><h1>ASCENSEUR</h1><p>Touche pour entrer</p><small>Des gens montent, des gens descendent. Toi, tu restes. Touche l'écran, tu verras.</small><small style="font-size:10px;color:#444">Musique : « Local Forecast - Elevator » de Kevin MacLeod (incompetech.com), licence Creative Commons Attribution 4.0 (creativecommons.org/licenses/by/4.0/). Fichier réencodé en mp3 96 kbit/s.</small></div>
 <div id="err"></div>
 <script>
 "use strict";
@@ -142,6 +142,23 @@ function ringSnd(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<4;i++){ton
 function buzzSnd(){if(!AC)return;const t=AC.currentTime;tone(100,t,0.6,0.10,'sawtooth');noiseBurst(t,0.6,3000,2500,0.5,4);}
 function thudSnd(){if(!AC)return;const t=AC.currentTime;tone(55,t,0.45,0.40,'sine');noiseBurst(t,0.3,200,120,0.8,0.8);}
 function sneezeSnd(){if(!AC)return;const t=AC.currentTime;noiseBurst(t,0.12,1800,900,0.9,0.7);tone(700,t+0.1,0.1,0.06,'triangle');}
+// ---------- Vraie musique (fichier audio, CC BY 4.0) ----------
+let MUS=null,musVol=0;
+function initMusic(){
+  if(MUS)return;
+  MUS=new Audio('1-musique.mp3');MUS.loop=true;MUS.preload='auto';MUS.volume=0;
+  const p=MUS.play();if(p&&p.catch)p.catch(()=>{});
+  tlog('music-init');
+}
+function musicUpdate(dt){
+  if(!MUS)return;
+  const target=(S.mode==='travel')?0.75:0; // la musique joue pendant la montée, pas portes ouvertes
+  const step=dt*2.5;
+  musVol+=Math.max(-step,Math.min(step,target-musVol));
+  try{MUS.volume=Math.max(0,Math.min(1,musVol));}catch(e){}
+  if(musVol>0.01&&MUS.paused){const p=MUS.play();if(p&&p.catch)p.catch(()=>{});}
+  else if(musVol<=0.01&&target===0&&!MUS.paused)MUS.pause();
+}
 function musicTick(dt){
   if(!AC)return;
   musicTimer-=dt;
@@ -205,9 +222,9 @@ function planStop(){
     p.path=[{x:p.x,y:CAB.wallY1+4},{x:(DOOR.x0+DOOR.x1)/2,y:CAB.wallY1+4},{x:(DOOR.x0+DOOR.x1)/2,y:CAB.wallY0-4},{x:DOOR.x0-10-Math.random()*20,y:6}];}
   const nFree=SPOTS.filter(s=>!s.taken&&clearOf(s.x,s.y,13)).length;
   const nIn=Math.max(0,Math.min(1+(Math.random()*3|0),nFree-(Math.random()<0.25?1:0)));
-  for(let i=0;i<nIn;i++){ // they walk in from the right of the corridor and wait beside the door
+  for(let i=0;i<nIn;i++){ // they arrive down the corridor and walk in through the door
     const p=mkPassenger(true);
-    p.x=W+6+i*8;p.y=22;p.wait=i*0.9;p.path=[{x:DOOR.x1+10+i*9,y:22}];
+    p.x=(DOOR.x0+DOOR.x1)/2+(Math.random()*8-4);p.y=-14-i*12;p.wait=i*0.9;
     S.passengers.push(p);
   }
 }
@@ -247,7 +264,7 @@ function update(dt){
             const sp=freeSpot();
             if(sp){sp.taken=p;p.spot=sp;const cx=(DOOR.x0+DOOR.x1)/2;
               p.path=[{x:cx,y:CAB.wallY0-4},{x:cx,y:CAB.wallY1+4},{x:sp.x,y:CAB.wallY1+4},{x:sp.x,y:sp.y}];p.state='toSpot';}
-            else{p.state='leaving';p.path=[{x:W+8,y:22}];}
+            else{p.state='leaving';p.path=[{x:(DOOR.x0+DOOR.x1)/2,y:-14}];}
           }
         }
       }
@@ -270,7 +287,7 @@ function update(dt){
   }
   for(const p of S.passengers)stepPerson(p,dt);
   stepPerson(player,dt);
-  musicTick(dt);
+  musicUpdate(dt);
 }
 </script>
 <script>
@@ -412,7 +429,7 @@ function doFart(){
 function tap(e){doFart();}
 cv.addEventListener('pointerdown',tap);
 document.getElementById('start').addEventListener('pointerdown',function(){
-  this.style.display='none';initAudio();
+  this.style.display='none';initAudio();initMusic();
   if(AC&&AC.state==='suspended')AC.resume();
   S.mode='travel';sfxStart();S.travelT=TEST?1:4;S.floor=0;tlog('start');
 },{once:true});
@@ -428,10 +445,11 @@ requestAnimationFrame(loop);
 // test entry: auto-start without audio
 if(Q.has('autostart')){
   document.getElementById('start').style.display='none';
-  if(Q.has('audio')){initAudio();}
+  if(Q.has('audio')){initAudio();initMusic();}
   S.mode='travel';S.travelT=1;S.floor=0;tlog('start');
 }
 window.__dbg=state_dbg;
+if(Q.has('musictest')){initMusic();MUS.volume=0.5;setTimeout(()=>{document.title=JSON.stringify({dur:MUS.duration,ready:MUS.readyState,t:MUS.currentTime,paused:MUS.paused,loop:MUS.loop,err:MUS.error&&MUS.error.code});},3500);}
 if(Q.has('sim')){const n=+Q.get('sim');let maxP=0,viol=0,tapDone=0,res={};
   for(let i=0;i<n;i++){update(0.05);maxP=Math.max(maxP,S.passengers.length);
     if(S.mode==='exchange'){const lm=S.passengers.some(p=>p.state==='leaving'&&p.path.length),ts=S.passengers.some(p=>p.state==='toSpot'&&p.path.length);if(lm&&ts)viol++;}
