@@ -181,16 +181,22 @@ function planStop(){
     S.passengers.push(p);
   }
 }
+function travelDur(){ // 6-10 s, one time in four a long ride of 14-24 s
+  const long=Math.random()<0.25;
+  const d=long?14+Math.random()*10:6+Math.random()*4;
+  tlog(long?'long-ride':'ride');
+  return TEST?d/6:d;
+}
 function update(dt){
   S.t+=dt;
   switch(S.mode){
     case 'idle': break;
     case 'travel':
       S.travelT-=dt;S.shake=Math.sin(S.t*40)*0.35;
-      if(S.travelT<=0){S.mode='arrive';S.floor++;ding();tlog('floor '+S.floor);}
+      if(S.travelT<=0){S.mode='arrive';S.floor++;tlog('floor '+S.floor);}
       break;
     case 'arrive':
-      if(!S.sfxO){S.sfxO=1;sfxDoorOpen();}
+      if(!S.sfxO){S.sfxO=1;ding();sfxDoorOpen();}
       S.doorOpen=Math.min(1,S.doorOpen+dt*2.2);
       if(S.doorOpen>=1){S.mode='exchange';S.exchangeT=TEST?3:9;planStop();tlog('doors-open');}
       break;
@@ -218,7 +224,7 @@ function update(dt){
       if(S.doorOpen<=0){
         S.passengers=S.passengers.filter(p=>p.state!=='leaving'&&p.y>16);
         for(const p of S.passengers)if(p.state==='toSpot')p.state='inside';
-        S.mode='travel';sfxStart();S.travelT=(TEST?1.5:3.5)+Math.random()*(TEST?1:3.5);
+        S.mode='travel';sfxStart();S.travelT=travelDur();
         tlog('doors-closed');
       }
       break;
@@ -323,7 +329,7 @@ cv.addEventListener('pointerdown',tap);
 document.getElementById('start').addEventListener('pointerdown',function(){
   this.style.display='none';initAudio();
   if(AC&&AC.state==='suspended')AC.resume();
-  S.mode='travel';sfxStart();S.travelT=TEST?1:2.5;S.floor=0;tlog('start');
+  S.mode='travel';sfxStart();S.travelT=TEST?1:4;S.floor=0;tlog('start');
 },{once:true});
 // ---------- Main loop ----------
 let last=performance.now();
