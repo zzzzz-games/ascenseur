@@ -118,46 +118,42 @@ function sfxStart(){ // motor spin-up, rising hum
   tone(70,t,0.2,0.25,'square'); // relay clunk
   tlog('sfx-start');
 }
-let lastFart=-1;
-function fartSound(){
-  if(!AC)return;const t=AC.currentTime;if(t-lastFart<0.2)return;lastFart=t;
-  const dur=0.45+Math.random()*0.5,f0=95+Math.random()*55;
-  const out=AC.createGain();out.gain.value=0.85;out.connect(AC.destination);
-  const env=AC.createGain();env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(1,t+0.03);env.gain.setValueAtTime(1,t+dur*0.7);env.gain.linearRampToValueAtTime(0,t+dur);
-  const flut=AC.createGain();flut.gain.value=0.5;
-  const lfo=AC.createOscillator();lfo.type='square';lfo.frequency.setValueAtTime(16+Math.random()*10,t);lfo.frequency.linearRampToValueAtTime(42,t+dur);
-  const lg=AC.createGain();lg.gain.value=0.5;lfo.connect(lg);lg.connect(flut.gain);
-  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=650;
-  for(const k of [1,1.013]){
-    const o=AC.createOscillator();o.type='sawtooth';
-    o.frequency.setValueAtTime(f0*k,t);o.frequency.exponentialRampToValueAtTime((38+Math.random()*10)*k,t+dur);
-    o.connect(lp);o.start(t);o.stop(t+dur+0.05);
-  }
-  lp.connect(flut);flut.connect(env);env.connect(out);
-  lfo.start(t);lfo.stop(t+dur+0.05);
-  tlog('fart-sound');
-}
 function blip(f){if(!AC)return;tone(f||660,AC.currentTime,0.12,0.09,'square');}
 function ringSnd(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<4;i++){tone(1318.5,t+i*0.16,0.08,0.08,'square');tone(1568,t+i*0.16+0.08,0.08,0.08,'square');}}
 function buzzSnd(){if(!AC)return;const t=AC.currentTime;tone(100,t,0.6,0.10,'sawtooth');noiseBurst(t,0.6,3000,2500,0.5,4);}
 function thudSnd(){if(!AC)return;const t=AC.currentTime;tone(55,t,0.45,0.40,'sine');noiseBurst(t,0.3,200,120,0.8,0.8);}
 function sneezeSnd(){if(!AC)return;const t=AC.currentTime;noiseBurst(t,0.12,1800,900,0.9,0.7);tone(700,t+0.1,0.1,0.06,'triangle');}
 // ---------- Vraie musique (fichier audio, CC BY 4.0) ----------
-let MUS=null,musVol=0;
+const MUSVOL=0.45;      // volume de la musique
+let MUS=null,musGain=null,musFilter=null,musWet=null,MUSOPEN=false;
 function initMusic(){
   if(MUS)return;
-  MUS=new Audio('1-musique.mp3');MUS.loop=true;MUS.preload='auto';MUS.volume=0;
+  MUS=new Audio('1-musique.mp3');MUS.loop=true;MUS.preload='auto';
+  try{
+    if(!AC)throw 0;
+    // chaine : musique -> filtre passe-bas -> volume -> sortie, + echo leger (actif porte ouverte)
+    const src=AC.createMediaElementSource(MUS);
+    musFilter=AC.createBiquadFilter();musFilter.type='lowpass';musFilter.frequency.value=20000;musFilter.Q.value=0.7;
+    musGain=AC.createGain();musGain.gain.value=MUSVOL;
+    src.connect(musFilter);musFilter.connect(musGain);musGain.connect(AC.destination);
+    const dl=AC.createDelay(1);dl.delayTime.value=0.23;
+    const fb=AC.createGain();fb.gain.value=0.45;
+    musWet=AC.createGain();musWet.gain.value=0;
+    musFilter.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(musWet);musWet.connect(musGain);
+  }catch(e){MUS.volume=MUSVOL;musGain=null;}
   const p=MUS.play();if(p&&p.catch)p.catch(()=>{});
   tlog('music-init');
 }
+function setMuffle(open){ // porte ouverte : son etouffe + echo ; porte fermee : son normal
+  if(open===MUSOPEN)return;MUSOPEN=open;tlog(open?'music-muffled':'music-clear');
+  if(!AC||!musFilter)return;const t=AC.currentTime;
+  musFilter.frequency.setTargetAtTime(open?650:20000,t,0.12);
+  musWet.gain.setTargetAtTime(open?0.55:0,t,0.12);
+}
 function musicUpdate(dt){
   if(!MUS)return;
-  const target=(S.mode==='travel')?0.75:0; // la musique joue pendant la montée, pas portes ouvertes
-  const step=dt*2.5;
-  musVol+=Math.max(-step,Math.min(step,target-musVol));
-  try{MUS.volume=Math.max(0,Math.min(1,musVol));}catch(e){}
-  if(musVol>0.01&&MUS.paused){const p=MUS.play();if(p&&p.catch)p.catch(()=>{});}
-  else if(musVol<=0.01&&target===0&&!MUS.paused)MUS.pause();
+  setMuffle(S.mode!=='travel'&&S.mode!=='idle');
+  if(MUS.paused){const p=MUS.play();if(p&&p.catch)p.catch(()=>{});}
 }
 function musicTick(dt){
   if(!AC)return;
@@ -413,7 +409,6 @@ function randomEvent(){
   }
 }
 function doFart(){
-  fartSound();
   S.puff={x:player.x,y:player.y-3,t:0};
   for(const p of S.passengers){
     if(p.state!=='inside')continue;
@@ -449,9 +444,10 @@ if(Q.has('autostart')){
   S.mode='travel';S.travelT=1;S.floor=0;tlog('start');
 }
 window.__dbg=state_dbg;
-if(Q.has('musictest')){initMusic();MUS.volume=0.5;setTimeout(()=>{document.title=JSON.stringify({dur:MUS.duration,ready:MUS.readyState,t:MUS.currentTime,paused:MUS.paused,loop:MUS.loop,err:MUS.error&&MUS.error.code});},3500);}
-if(Q.has('sim')){const n=+Q.get('sim');let maxP=0,viol=0,tapDone=0,res={};
+if(Q.has('musictest')){initAudio();initMusic();setTimeout(()=>{setMuffle(true);},1000);setTimeout(()=>{document.title=JSON.stringify({dur:MUS.duration,t:MUS.currentTime,paused:MUS.paused,loop:MUS.loop,err:MUS.error&&MUS.error.code,graph:!!musFilter,gain:musGain&&+musGain.gain.value.toFixed(2),freq:musFilter&&Math.round(musFilter.frequency.value),wet:musWet&&+musWet.gain.value.toFixed(2),acT:AC&&+AC.currentTime.toFixed(1)});},4000);}
+if(Q.has('sim')){const n=+Q.get('sim');let maxP=0,viol=0,tapDone=0,res={};if(Q.has('music'))initMusic();
   for(let i=0;i<n;i++){update(0.05);maxP=Math.max(maxP,S.passengers.length);
+    if(MUS&&MUSOPEN!==(S.mode!=='travel'&&S.mode!=='idle'))viol++;
     if(S.mode==='exchange'){const lm=S.passengers.some(p=>p.state==='leaving'&&p.path.length),ts=S.passengers.some(p=>p.state==='toSpot'&&p.path.length);if(lm&&ts)viol++;}
     if(!tapDone&&Q.has('tap')&&S.mode==='travel'&&S.passengers.filter(p=>p.state==='inside').length>=2){
       tapDone=1;const ins=S.passengers.filter(p=>p.state==='inside');const pp={x:player.x,y:player.y};
@@ -461,7 +457,7 @@ if(Q.has('sim')){const n=+Q.get('sim');let maxP=0,viol=0,tapDone=0,res={};
   }
   if(Q.has('show')){const ins=S.passengers.filter(p=>p.state==='inside');if(ins[0]){ins[0].say='atchoum';ins[0].sayT=2;}player.say='hm';player.sayT=2;doFart();for(let k=0;k<8;k++)update(0.05);}
   render();
-  const c={};for(const x of TLOG)if(x.indexOf('ev-')==0||x==='fart'||x==='ding')c[x]=(c[x]||0)+1;
+  const c={};for(const x of TLOG)if(x.indexOf('ev-')==0||x==='fart'||x==='ding'||x.indexOf('music-')==0||x==='fart-sound')c[x]=(c[x]||0)+1;
   document.title=JSON.stringify({ac:AC&&AC.state,floor:S.floor,maxP,viol,tap:res,counts:c});}
 </script>
 </body>
